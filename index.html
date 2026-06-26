@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>リリースノート テンプレート ビルダー</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-950 text-gray-100 min-h-screen p-4">
+<div class="max-w-5xl mx-auto">
+  <h1 class="text-2xl font-bold mb-1 text-teal-400">リリースノート テンプレート ビルダー</h1>
+  <p class="text-gray-400 text-sm mb-5">Keep a Changelog 準拠フォーマット • バージョン管理対応</p>
+
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+    <!-- Left: Editor -->
+    <div class="space-y-4">
+      <!-- Version info -->
+      <div class="bg-gray-900 rounded-xl p-4">
+        <div class="grid grid-cols-2 gap-3">
+          <label class="flex flex-col gap-1 text-sm text-gray-400">
+            バージョン番号
+            <input id="version" type="text" value="1.2.0" placeholder="1.0.0"
+              class="bg-gray-800 rounded-lg px-3 py-2 text-white outline-none border border-gray-700 focus:border-teal-500 font-mono">
+          </label>
+          <label class="flex flex-col gap-1 text-sm text-gray-400">
+            リリース日
+            <input id="releaseDate" type="date"
+              class="bg-gray-800 rounded-lg px-3 py-2 text-white outline-none border border-gray-700 focus:border-teal-500">
+          </label>
+        </div>
+        <label class="flex flex-col gap-1 text-sm text-gray-400 mt-3">
+          比較リンク（オプション）
+          <input id="compareLink" type="text" placeholder="https://github.com/owner/repo/compare/v1.1.0...v1.2.0"
+            class="bg-gray-800 rounded-lg px-3 py-2 text-white outline-none border border-gray-700 focus:border-teal-500 font-mono text-xs">
+        </label>
+      </div>
+
+      <!-- Sections -->
+      <div id="sectionsContainer" class="space-y-3"></div>
+
+      <!-- Actions -->
+      <div class="flex gap-2">
+        <button id="saveBtn" class="flex-1 bg-teal-700 hover:bg-teal-600 py-2 rounded-lg text-sm font-medium transition-colors">保存</button>
+        <button id="clearBtn" class="bg-gray-700 hover:bg-gray-600 px-4 py-2 rounded-lg text-sm transition-colors">クリア</button>
+      </div>
+    </div>
+
+    <!-- Right: Preview + History -->
+    <div class="space-y-4">
+      <div class="bg-gray-900 rounded-xl p-4">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="font-semibold text-gray-300">Markdown プレビュー</h2>
+          <button id="copyMdBtn" class="text-xs bg-teal-700 hover:bg-teal-600 px-3 py-1.5 rounded transition-colors">Markdownコピー</button>
+        </div>
+        <pre id="mdPreview" class="bg-gray-800 rounded-lg px-3 py-3 font-mono text-xs text-gray-200 max-h-72 overflow-auto whitespace-pre-wrap"></pre>
+        <p id="copyMsg" class="text-green-400 text-xs mt-1 hidden">コピーしました！</p>
+      </div>
+
+      <div class="bg-gray-900 rounded-xl p-4">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="font-semibold text-gray-300">プレーンテキスト</h2>
+          <button id="copyTxtBtn" class="text-xs bg-gray-700 hover:bg-gray-600 px-3 py-1.5 rounded transition-colors">テキストコピー</button>
+        </div>
+        <pre id="txtPreview" class="bg-gray-800 rounded-lg px-3 py-3 font-mono text-xs text-gray-300 max-h-40 overflow-auto whitespace-pre-wrap"></pre>
+      </div>
+
+      <div class="bg-gray-900 rounded-xl p-4">
+        <h2 class="font-semibold text-gray-300 mb-2">保存済みバージョン一覧</h2>
+        <div id="historyList" class="space-y-1.5 max-h-48 overflow-auto"></div>
+        <p id="historyEmpty" class="text-gray-500 text-sm text-center py-4">まだ保存されていません</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const STORAGE_KEY = 'release-notes-v1-history';
+const SECTIONS = [
+  { id:'added',      label:'Added',      emoji:'✨', color:'text-green-400',  desc:'新機能' },
+  { id:'changed',    label:'Changed',    emoji:'🔄', color:'text-blue-400',   desc:'変更' },
+  { id:'fixed',      label:'Fixed',      emoji:'🐛', color:'text-red-400',    desc:'バグ修正' },
+  { id:'removed',    label:'Removed',    emoji:'🗑', color:'text-gray-400',   desc:'削除' },
+  { id:'deprecated', label:'Deprecated', emoji:'⚠️', color:'text-yellow-400', desc:'非推奨' },
+  { id:'security',   label:'Security',   emoji:'🔐', color:'text-purple-400', desc:'セキュリティ' },
+];
+
+// Set today's date
+document.getElementById('releaseDate').value = new Date().toISOString().slice(0,10);
+
+// Build sections UI
+const container = document.getElementById('sectionsContainer');
+SECTIONS.forEach(sec=>{
+  const div = document.createElement('div');
+  div.className = 'bg-gray-900 rounded-xl p-3';
+  div.innerHTML = `
+    <div class="flex items-center gap-2 mb-2">
+      <span>${sec.emoji}</span>
+      <span class="font-semibold text-sm ${sec.color}">${sec.label}</span>
+      <span class="text-xs text-gray-500">${sec.desc}</span>
+    </div>
+    <div id="items-${sec.id}" class="space-y-1 mb-2"></div>
+    <div class="flex gap-2">
+      <input id="input-${sec.id}" type="text" placeholder="${sec.label}の項目を追加..."
+        class="flex-1 bg-gray-800 rounded px-2 py-1.5 text-sm text-white outline-none border border-gray-700 focus:border-teal-500">
+      <button data-sec="${sec.id}" class="add-btn bg-gray-700 hover:bg-teal-700 px-3 py-1.5 rounded text-sm transition-colors">+</button>
+    </div>`;
+  container.appendChild(div);
+});
+
+const state = { items: {} };
+SECTIONS.forEach(s=>{ state.items[s.id]=[]; });
+
+function addItem(secId, text) {
+  text = text.trim();
+  if(!text) return;
+  state.items[secId].push(text);
+  renderItems(secId);
+  updatePreview();
+}
+
+function removeItem(secId, idx) {
+  state.items[secId].splice(idx,1);
+  renderItems(secId);
+  updatePreview();
+}
+
+function renderItems(secId) {
+  const el = document.getElementById(`items-${secId}`);
+  el.innerHTML = '';
+  state.items[secId].forEach((item,i)=>{
+    const row = document.createElement('div');
+    row.className = 'flex items-center gap-2 bg-gray-800 rounded px-2 py-1 text-sm';
+    row.innerHTML = `<span class="flex-1 text-gray-200">${escHtml(item)}</span>
+      <button data-sec="${secId}" data-idx="${i}" class="del-btn text-gray-500 hover:text-red-400 transition-colors text-xs" aria-label="削除">✕</button>`;
+    el.appendChild(row);
+  });
+  el.querySelectorAll('.del-btn').forEach(btn=>{
+    btn.addEventListener('click',()=>removeItem(btn.dataset.sec,+btn.dataset.idx));
+  });
+}
+
+document.querySelectorAll('.add-btn').forEach(btn=>{
+  btn.addEventListener('click',()=>{
+    const inp = document.getElementById(`input-${btn.dataset.sec}`);
+    addItem(btn.dataset.sec, inp.value);
+    inp.value='';
+    inp.focus();
+  });
+});
+SECTIONS.forEach(sec=>{
+  document.getElementById(`input-${sec.id}`).addEventListener('keydown',e=>{
+    if(e.key==='Enter') { addItem(sec.id,e.target.value); e.target.value=''; }
+  });
+});
+
+['version','releaseDate','compareLink'].forEach(id=>document.getElementById(id).addEventListener('input',updatePreview));
+
+function buildMarkdown() {
+  const ver = document.getElementById('version').value.trim()||'x.x.x';
+  const date = document.getElementById('releaseDate').value||'YYYY-MM-DD';
+  const link = document.getElementById('compareLink').value.trim();
+  let md = `## [${ver}] - ${date}\n`;
+  if(link) md += `\n[${ver}]: ${link}\n`;
+  md += '\n';
+  SECTIONS.forEach(sec=>{
+    const items = state.items[sec.id];
+    if(items.length===0) return;
+    md += `### ${sec.label}\n`;
+    items.forEach(it=>{ md+=`- ${it}\n`; });
+    md += '\n';
+  });
+  return md.trim();
+}
+
+function buildPlainText() {
+  const ver = document.getElementById('version').value.trim()||'x.x.x';
+  const date = document.getElementById('releaseDate').value||'YYYY-MM-DD';
+  let txt = `Version ${ver} (${date})\n${'─'.repeat(40)}\n`;
+  SECTIONS.forEach(sec=>{
+    const items = state.items[sec.id];
+    if(items.length===0) return;
+    txt += `\n${sec.label.toUpperCase()}:\n`;
+    items.forEach(it=>{ txt+=`  • ${it}\n`; });
+  });
+  return txt.trim();
+}
+
+function updatePreview() {
+  document.getElementById('mdPreview').textContent = buildMarkdown();
+  document.getElementById('txtPreview').textContent = buildPlainText();
+}
+
+document.getElementById('copyMdBtn').addEventListener('click',()=>{
+  navigator.clipboard.writeText(buildMarkdown()).then(()=>{
+    const m=document.getElementById('copyMsg'); m.classList.remove('hidden'); setTimeout(()=>m.classList.add('hidden'),2000);
+  });
+});
+document.getElementById('copyTxtBtn').addEventListener('click',()=>{
+  navigator.clipboard.writeText(buildPlainText());
+});
+
+// Save/History
+function loadHistory() {
+  try { return JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]'); } catch(e){ return []; }
+}
+function saveHistory(h) { localStorage.setItem(STORAGE_KEY, JSON.stringify(h)); }
+
+function renderHistory() {
+  const h = loadHistory();
+  const el = document.getElementById('historyList');
+  const empty = document.getElementById('historyEmpty');
+  el.innerHTML='';
+  if(h.length===0){ empty.classList.remove('hidden'); return; }
+  empty.classList.add('hidden');
+  h.slice().reverse().forEach((entry,ri)=>{
+    const i = h.length-1-ri;
+    const row=document.createElement('div');
+    row.className='flex items-center gap-2 bg-gray-800 rounded-lg px-3 py-2';
+    row.innerHTML=`<span class="font-mono text-teal-400 text-sm flex-1">${escHtml(entry.version)}</span>
+      <span class="text-gray-500 text-xs">${escHtml(entry.date)}</span>
+      <button data-i="${i}" class="load-btn text-xs bg-gray-700 hover:bg-teal-700 px-2 py-0.5 rounded transition-colors">読込</button>
+      <button data-i="${i}" class="del-hist-btn text-xs text-gray-600 hover:text-red-400 transition-colors">✕</button>`;
+    el.appendChild(row);
+  });
+  el.querySelectorAll('.load-btn').forEach(btn=>btn.addEventListener('click',()=>{
+    const entry=h[+btn.dataset.i];
+    document.getElementById('version').value=entry.version;
+    document.getElementById('releaseDate').value=entry.date;
+    document.getElementById('compareLink').value=entry.compareLink||'';
+    SECTIONS.forEach(sec=>{ state.items[sec.id]=[...(entry.items[sec.id]||[])]; renderItems(sec.id); });
+    updatePreview();
+  }));
+  el.querySelectorAll('.del-hist-btn').forEach(btn=>btn.addEventListener('click',()=>{
+    const hist=loadHistory(); hist.splice(+btn.dataset.i,1); saveHistory(hist); renderHistory();
+  }));
+}
+
+document.getElementById('saveBtn').addEventListener('click',()=>{
+  const ver=document.getElementById('version').value.trim()||'x.x.x';
+  const date=document.getElementById('releaseDate').value||'YYYY-MM-DD';
+  const link=document.getElementById('compareLink').value.trim();
+  const items={};
+  SECTIONS.forEach(s=>{ items[s.id]=[...state.items[s.id]]; });
+  const h=loadHistory();
+  h.push({version:ver,date,compareLink:link,items,savedAt:new Date().toISOString()});
+  saveHistory(h); renderHistory();
+});
+document.getElementById('clearBtn').addEventListener('click',()=>{
+  SECTIONS.forEach(sec=>{ state.items[sec.id]=[]; renderItems(sec.id); });
+  updatePreview();
+});
+
+function escHtml(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+// Init with sample
+state.items.added=['ダークモード対応','ユーザー設定のエクスポート機能'];
+state.items.fixed=['ログイン画面のレイアウト崩れを修正','メモリリークの修正'];
+state.items.changed=['APIレスポンスのスキーマを最適化'];
+SECTIONS.forEach(sec=>renderItems(sec.id));
+updatePreview();
+renderHistory();
+</script>
+</body>
+</html>
